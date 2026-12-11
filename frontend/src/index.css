@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-surface: 248 250 252;
+  --bg-muted: 241 245 249;
+  --bg-card: 255 255 255;
+  --text-primary: 15 23 42;
+  --text-secondary: 71 85 105;
+  --accent-primary: 15 118 110;
+  --accent-fg: 255 255 255;
+  --border-subtle: 226 232 240;
+}
+
+.dark {
+  --bg-surface: 9 13 22;
+  --bg-muted: 15 23 42;
+  --bg-card: 17 24 39;
+  --text-primary: 241 245 249;
+  --text-secondary: 148 163 184;
+  --accent-primary: 20 184 166;
+  --accent-fg: 9 13 22;
+  --border-subtle: 30 41 59;
+}
+
+body {
+  background-color: rgb(var(--bg-surface));
+  color: rgb(var(--text-primary));
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}

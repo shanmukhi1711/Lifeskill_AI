@@ -1,0 +1,1 @@
+"""LIFESKILL AI backend package."""
