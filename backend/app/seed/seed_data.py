@@ -56,6 +56,10 @@ async def seed_database(session: AsyncSession) -> dict[str, int]:
         existing = await session.get(Domain, d_id)
         if existing is None:
             session.add(Domain(id=d_id, slug=slug, name=name, description=desc, display_order=order))
+        else:
+            existing.name = name
+            existing.description = desc
+            existing.display_order = order
 
     await session.flush()
 
@@ -80,11 +84,30 @@ async def seed_database(session: AsyncSession) -> dict[str, int]:
                     review_status="curated_verified",
                 )
             )
+        else:
+            existing.domain_id = domain_ids[domain_slug]
+            existing.name = name
+            existing.summary = summary
+            existing.difficulty_prior = diff_prior
+            existing.est_minutes_low = est_low
+            existing.est_minutes_high = est_high
 
     await session.flush()
 
+    # Remove obsolete seed concepts/edges from prior seed revisions if re-seeding an existing dev DB
+    valid_seed_concept_ids = set(concept_ids.values())
+    existing_seed_concepts = (
+        await session.execute(select(Concept).where(Concept.is_seed.is_(True), Concept.user_id.is_(None)))
+    ).scalars().all()
+    for stale_c in existing_seed_concepts:
+        if stale_c.id not in valid_seed_concept_ids:
+            await session.delete(stale_c)
+    await session.flush()
+
+    valid_seed_edge_ids = set()
     for src_slug, tgt_slug, kind, weight in EDGES:
         e_id = deterministic_uuid("edge", f"{src_slug}->{tgt_slug}:{kind}")
+        valid_seed_edge_ids.add(e_id)
         existing = await session.get(ConceptEdge, e_id)
         if existing is None:
             session.add(
@@ -98,6 +121,16 @@ async def seed_database(session: AsyncSession) -> dict[str, int]:
                     review_status="curated_verified",
                 )
             )
+        else:
+            existing.weight = weight
+
+    existing_seed_edges = (
+        await session.execute(select(ConceptEdge).where(ConceptEdge.user_id.is_(None)))
+    ).scalars().all()
+    for stale_e in existing_seed_edges:
+        if stale_e.id not in valid_seed_edge_ids:
+            await session.delete(stale_e)
+    await session.flush()
 
     role_ids = {}
     for slug, name, desc in TARGET_ROLES:

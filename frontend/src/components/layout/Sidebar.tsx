@@ -2,7 +2,6 @@ import { NavLink } from "react-router-dom";
 import {
   BrainCircuit,
   CalendarClock,
-  Compass,
   FlaskConical,
   GitBranch,
   LayoutDashboard,
@@ -16,21 +15,39 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { Badge } from "../ui/Badge";
 
-export const NAV_ITEMS = [
-  { to: "/overview", label: "Overview", icon: LayoutDashboard, phase: "P3" },
-  { to: "/map", label: "Knowledge Map", icon: Network, phase: "P3" },
-  { to: "/diagnose", label: "Diagnose", icon: Stethoscope, phase: "P3" },
-  { to: "/onboarding", label: "Onboarding", icon: Compass, phase: "P3" },
-  { to: "/gaps", label: "Skill Gap Analyzer", icon: GitBranch, phase: "P5" },
-  { to: "/path", label: "Learning Path", icon: Route, phase: "P5" },
-  { to: "/lab", label: "Practice Lab", icon: Terminal, phase: "P6" },
-  { to: "/revision", label: "Revision Center", icon: CalendarClock, phase: "P6" },
-  { to: "/passport", label: "Knowledge Passport", icon: ShieldCheck, phase: "P6" },
-  { to: "/assistant", label: "AI Assistant", icon: MessageSquareCode, phase: "P7" },
-  { to: "/research", label: "ML Research Center", icon: FlaskConical, phase: "P4" },
-  { to: "/settings", label: "Settings", icon: Settings, phase: "P8" },
+export const NAV_SECTIONS = [
+  {
+    heading: "Learn",
+    items: [
+      { to: "/overview", label: "Overview", icon: LayoutDashboard },
+      { to: "/map", label: "Knowledge Map", icon: Network },
+      { to: "/path", label: "Learning Path", icon: Route },
+    ],
+  },
+  {
+    heading: "Test & Practice",
+    items: [
+      { to: "/diagnose", label: "Diagnose", icon: Stethoscope },
+      { to: "/lab", label: "Practice Lab", icon: Terminal },
+      { to: "/revision", label: "Revision Center", icon: CalendarClock },
+    ],
+  },
+  {
+    heading: "Career & Proof",
+    items: [
+      { to: "/gaps", label: "Skill Gap Analyzer", icon: GitBranch },
+      { to: "/passport", label: "Knowledge Passport", icon: ShieldCheck },
+    ],
+  },
+  {
+    heading: "AI & Research",
+    items: [
+      { to: "/assistant", label: "AI Assistant", icon: MessageSquareCode },
+      { to: "/research", label: "ML Insights", icon: FlaskConical },
+      { to: "/settings", label: "Settings", icon: Settings },
+    ],
+  },
 ];
 
 interface SidebarProps {
@@ -69,42 +86,41 @@ export function Sidebar({ open, onClose }: SidebarProps) {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={onClose}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition",
-                    isActive
-                      ? "bg-accent/15 text-accent"
-                      : "text-ink-muted hover:bg-surface-muted hover:text-ink"
-                  )
-                }
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
-                </span>
-                <Badge
-                  tone={["P3", "P4", "P5", "P6", "P7", "P8"].includes(item.phase) ? "teal" : "neutral"}
-                  className="text-[10px]"
-                >
-                  {item.phase}
-                </Badge>
-              </NavLink>
-            );
-          })}
+        <nav className="flex-1 space-y-5 overflow-y-auto p-3">
+          {NAV_SECTIONS.map((section) => (
+            <div key={section.heading} className="space-y-1">
+              <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-muted/80">
+                {section.heading}
+              </div>
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      cn(
+                        "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
+                        isActive
+                          ? "bg-accent/15 text-accent"
+                          : "text-ink-muted hover:bg-surface-muted hover:text-ink"
+                      )
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-border p-3 text-xs text-ink-muted">
-          <div className="font-medium text-ink">Epistemic Standard</div>
+          <div className="font-medium text-ink">Evidence-First Tracking</div>
           <p className="mt-1 leading-relaxed">
-            Mastery probability, epistemic uncertainty, and fragile risk are tracked separately.
+            Skills remain unverified until confirmed through diagnostics or practical coding labs.
           </p>
         </div>
       </aside>

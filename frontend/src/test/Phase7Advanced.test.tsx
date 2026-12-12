@@ -75,17 +75,25 @@ describe("Phase 7 Grounded Assistant & Forensics Research", () => {
 
     renderWithProviders(<AssistantPage />, "/assistant");
 
-    const input = await screen.findByPlaceholderText(/Ask a conceptual question/i);
+    const input = await screen.findByPlaceholderText(/Ask anything/i);
     fireEvent.change(input, { target: { value: "Explain Bayes Theorem" } });
     fireEvent.click(screen.getByRole("button", { name: /Ask/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/bayes_notes\.pdf, p\. 2/i)).toBeInTheDocument();
     });
-    expect(screen.getByText("64%")).toBeInTheDocument();
+    expect(screen.getByText(/64% readiness/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Needs Verification/i).length).toBeGreaterThan(0);
     expect(
       screen.getByText(/Which prior quantity updates when new evidence arrives\?/i)
     ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", { name: /Upload & Review PDFs on Knowledge Map/i }).length
+    ).toBeGreaterThan(0);
+
+    // Collapsible Model Evidence reveals raw P(L) & uncertainty stats
+    fireEvent.click(screen.getByRole("button", { name: /Model Evidence/i }));
+    expect(screen.getByText("64%")).toBeInTheDocument();
   });
 
   it("renders Longitudinal Intervention Forensics and DKT gate status in MLResearchPage", async () => {

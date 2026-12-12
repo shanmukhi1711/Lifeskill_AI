@@ -167,6 +167,18 @@ async def test_pdf_upload_validation_isolation_and_human_review(
     g_after_b = await client.get("/api/v1/graph", headers=headers_b)
     assert all(e["id"] != edge["edge_id"] for e in g_after_b.json()["edges"])
 
+    # Grounded assistant handles broad queries ("what is ai") cleanly without blocking
+    broad_res = await client.post(
+        "/api/v1/assistant/chat",
+        headers=headers_a,
+        json={"question": "what is ai", "mode": "explain_concept"},
+    )
+    assert broad_res.status_code == 200
+    broad_json = broad_res.json()
+    assert broad_json["grounded_state"] is not None
+    assert "Select a concept" not in broad_json["reply_md"]
+    assert "GEMINI_API_KEY" in broad_json["reply_md"]
+
     # Grounded assistant now reads User A's real ML state & cites reviewed PDF page
     chat_rev = await client.post(
         "/api/v1/assistant/chat",

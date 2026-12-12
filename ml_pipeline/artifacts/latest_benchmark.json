@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T12:31:10.756982+00:00",
+  "generated_at": "2026-12-12T10:32:14.849731+00:00",
   "dataset_name": "lifeskill_semi_synthetic_n60_s42",
   "cohort_stats": {
     "total_interactions": 1080,
@@ -90,7 +90,7 @@
           "count": 43
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/d5222abb28ee4909946bc04b9c0c8075/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/ecf1f4b2f79d47a4bc28f91a8b3206f7/artifacts"
     },
     {
       "model_name": "LogisticRegression_NoTransfer",
@@ -193,7 +193,7 @@
           "count": 9
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/04c20631d45b4c84b77195fa2e2d5e6d/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/cadf98e66f80481c9d8b067ba00fc6cd/artifacts"
     },
     {
       "model_name": "LogisticRegression_Transfer",
@@ -296,7 +296,7 @@
           "count": 10
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/e49393b05d594e39989285e4983967c4/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/4b453b34d3bd4c3d892917150d630aea/artifacts"
     },
     {
       "model_name": "XGBoost_Transfer",
@@ -399,7 +399,7 @@
           "count": 10
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/85d7cf14f95045839004b3df8cc256ac/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/9d2488a31a074283b0c3d62dcb7d03cc/artifacts"
     },
     {
       "model_name": "IRT_2PL_DataGated",
@@ -489,7 +489,7 @@
           "count": 43
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/823a975c437f437994f6e91146d22f1c/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/392e8af24c654a6d8c48df25229f7534/artifacts"
     },
     {
       "model_name": "GraphAware_NoTransfer_Baseline",
@@ -586,7 +586,7 @@
           "count": 40
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/9efcd2e2726d4a0b9d8e7cae47eb1858/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/0b1af826129a4aa795d9035399fa4615/artifacts"
     },
     {
       "model_name": "GraphAware_Propagation_Transfer",
@@ -683,7 +683,7 @@
           "count": 43
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/a41182f30d224879a8d42a3a083d1a9e/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/43943e89fb374d8f93f008ec7a9331be/artifacts"
     },
     {
       "model_name": "PyTorch_DKT_DataGated",
@@ -794,7 +794,7 @@
           "count": 10
         }
       ],
-      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/bdaa5975a4b74291a50ab92c477ed87a/artifacts"
+      "artifact_uri": "file:///C:/Users/Sree/lifeskill_AI/ml_pipeline/mlruns/971191484701184465/01d4df190a514d0d9b57e332889300a3/artifacts"
     }
   ],
   "dataset_licenses": [

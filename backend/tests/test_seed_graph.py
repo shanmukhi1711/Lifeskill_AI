@@ -13,6 +13,9 @@ def test_seed_catalog_counts_and_dag() -> None:
     assert len(CONCEPTS) == 70
     assert len(DOMAINS) == 9
     assert len(TARGET_ROLES) == 8
+    concept_slugs = {c[0] for c in CONCEPTS}
+    covered_slugs = {d["concept_slug"] for d in DIAGNOSTIC_ITEMS}
+    assert concept_slugs == covered_slugs
     item_formats = {item["item_format"] for item in DIAGNOSTIC_ITEMS}
     assert item_formats == {
         "mcq",

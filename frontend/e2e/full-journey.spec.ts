@@ -55,7 +55,9 @@ test("full learner journey across all 13 views, adaptive diagnostics, retention,
   await page.getByRole("button", { name: /Create Account/i }).click();
   await expect(page).toHaveURL(/\/map$/);
 
-  // 3. Guided Onboarding -> Bayesian Priors & Plan
+  // 3. Overview "Start Here" -> Guided Onboarding -> Bayesian Priors & Plan
+  await page.getByRole("link", { name: /^Overview/i }).click();
+  await expect(page).toHaveURL(/\/overview$/);
   await page.getByRole("link", { name: /^Onboarding/i }).click();
   await expect(page).toHaveURL(/\/onboarding$/);
   await page.getByRole("button", { name: /Save Goal & Generate Diagnostic Plan/i }).click();
@@ -83,10 +85,10 @@ test("full learner journey across all 13 views, adaptive diagnostics, retention,
   await expect(page).toHaveURL(/\/diagnose\?probeHypothesis=/);
   await submitCurrentDiagnosticItem(page);
 
-  // 6. Overview, Skill Gap Analyzer, Learning Path, AI Assistant, ML Research Center
+  // 6. Overview, Skill Gap Analyzer, Learning Path, AI Assistant, ML Insights
   await page.getByRole("link", { name: /^Overview/i }).click();
   await expect(page).toHaveURL(/\/overview$/);
-  await expect(page.getByText(/Epistemic Health|Domain Coverage/i).first()).toBeVisible();
+  await expect(page.getByText(/Recommended Next Step/i).first()).toBeVisible();
 
   await page.getByRole("link", { name: /Skill Gap Analyzer/i }).click();
   await expect(page).toHaveURL(/\/gaps$/);
@@ -98,9 +100,9 @@ test("full learner journey across all 13 views, adaptive diagnostics, retention,
 
   await page.getByRole("link", { name: /AI Assistant/i }).click();
   await expect(page).toHaveURL(/\/assistant$/);
-  await expect(page.getByText(/Grounded AI Learning Assistant/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /AI Learning Assistant/i })).toBeVisible();
 
-  await page.getByRole("link", { name: /ML Research Center/i }).click();
+  await page.getByRole("link", { name: /ML Insights/i }).click();
   await expect(page).toHaveURL(/\/research$/);
   await expect(page.getByText(/Longitudinal Intervention Forensics/i)).toBeVisible();
 

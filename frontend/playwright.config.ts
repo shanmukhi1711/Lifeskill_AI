@@ -33,7 +33,7 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"]],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173",
+    baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5174",
     headless: true,
     acceptDownloads: true,
     launchOptions: {
@@ -44,21 +44,25 @@ export default defineConfig({
     ? undefined
     : [
         {
-          command: `"${backendPython}" -m uvicorn app.main:app --host 127.0.0.1 --port 8000`,
+          command: `"${backendPython}" -m uvicorn app.main:app --host 127.0.0.1 --port 8010`,
           cwd: backendDir,
-          url: "http://127.0.0.1:8000/api/v1/health",
+          url: "http://127.0.0.1:8010/api/v1/health",
           reuseExistingServer: false,
           timeout: 60_000,
           env: {
             DATABASE_URL: "sqlite+aiosqlite:///./lifeskill_e2e.db",
             JWT_SECRET_KEY: "e2e-test-secret-key-at-least-32-chars",
+            CORS_ORIGINS: '["http://127.0.0.1:5174","http://localhost:5174"]',
           },
         },
         {
-          command: "npm run dev -- --host 127.0.0.1 --port 5173",
-          url: "http://127.0.0.1:5173",
+          command: "npm run dev -- --host 127.0.0.1 --port 5174",
+          url: "http://127.0.0.1:5174",
           reuseExistingServer: false,
           timeout: 60_000,
+          env: {
+            VITE_API_PROXY: "http://127.0.0.1:8010",
+          },
         },
       ],
 });

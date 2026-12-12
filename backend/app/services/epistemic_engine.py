@@ -136,7 +136,7 @@ def recompute_concept_state(
             p_post = (p_l * slip) / max(denom, 1e-8)
             stability_days = max(4.0, stability_days * 0.75)
 
-        p_l = _clip(p_post + (1.0 - p_post) * transition, 0.02, 0.99)
+        p_l = _clip(p_post + (1.0 - p_post) * transition, 0.02, 0.96)
         peak_p = max(peak_p, p_l)
         prev_ts = ev_ts
 
@@ -163,10 +163,12 @@ def recompute_concept_state(
         if r_i >= 0.45:
             corroborated_fragile += 1
 
-    # Decay up to current timestamp
+    # Decay up to current timestamp; cap single-evidence concepts at <= 0.75 until corroborated
     last_ts = _ensure_utc(ordered[-1][0].created_at)
     tail_days = max(0.0, (ref_now - last_ts).total_seconds() / 86400.0)
-    decayed_p = _clip(prior_mastery + (p_l - prior_mastery) * math.exp(-tail_days / stability_days), 0.02, 0.99)
+    decayed_p = _clip(prior_mastery + (p_l - prior_mastery) * math.exp(-tail_days / stability_days), 0.02, 0.96)
+    if n_eff < 2.0:
+        decayed_p = min(decayed_p, 0.75)
 
     # Wilson 95% confidence interval for epistemic uncertainty
     if n_eff <= 1e-6:

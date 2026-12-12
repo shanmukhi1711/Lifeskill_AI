@@ -15,6 +15,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   FileUp,
   Info,
   Network,
@@ -23,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError, ConceptOut } from "../lib/api";
+import { getPlainStatus } from "../lib/status";
 import { useAuth } from "../contexts/AuthContext";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -46,6 +49,7 @@ export function KnowledgeMapPage() {
   const [edgeFilter, setEdgeFilter] = useState<string>("");
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null);
   const [showPdfPanel, setShowPdfPanel] = useState<boolean>(false);
+  const [showModelDetails, setShowModelDetails] = useState<boolean>(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const graphQuery = useQuery({
@@ -141,8 +145,8 @@ export function KnowledgeMapPage() {
       const st = stateByConcept.get(concept.id);
       const stateName = st?.knowledge_state ?? "Uncertain / Unassessed";
       const colors = STATE_COLOR[stateName] ?? STATE_COLOR["Uncertain / Unassessed"];
-      const masteryPct = st ? `${Math.round(st.mastery_prob * 100)}%` : "Unassessed";
-      const uncPct = st ? `${Math.round(st.epistemic_uncertainty * 100)}%` : "100%";
+      const plainMeta = getPlainStatus(stateName, st?.epistemic_uncertainty);
+      const readinessPct = st ? Math.round(st.mastery_prob * 100) : 0;
 
       return {
         id: concept.id,
@@ -158,9 +162,9 @@ export function KnowledgeMapPage() {
               <div className="mt-0.5 text-xs font-semibold leading-snug text-slate-100">
                 {concept.name}
               </div>
-              <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-300">
-                <span>P(L): {masteryPct}</span>
-                <span>U: {uncPct}</span>
+              <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-300">
+                <span>{plainMeta.label}</span>
+                {st && <span className="font-mono">{readinessPct}%</span>}
               </div>
             </div>
           ),
@@ -541,10 +545,18 @@ export function KnowledgeMapPage() {
                     <Badge tone="indigo">{detailQuery.data.domain_name}</Badge>
                     <Badge
                       tone={
-                        STATE_COLOR[detailQuery.data.knowledge_state]?.badge ?? "neutral"
+                        getPlainStatus(
+                          detailQuery.data.knowledge_state,
+                          detailQuery.data.epistemic_uncertainty
+                        ).tone
                       }
                     >
-                      {detailQuery.data.knowledge_state}
+                      {
+                        getPlainStatus(
+                          detailQuery.data.knowledge_state,
+                          detailQuery.data.epistemic_uncertainty
+                        ).label
+                      }
                     </Badge>
                     <Badge tone="teal">{detailQuery.data.review_status}</Badge>
                   </div>
@@ -553,32 +565,61 @@ export function KnowledgeMapPage() {
                     {detailQuery.data.summary}
                   </p>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-lg bg-surface-muted p-2.5">
-                      <div className="text-ink-muted">Mastery P(L)</div>
-                      <div className="mt-0.5 font-mono text-base font-bold">
+                  <div className="space-y-2 rounded-lg bg-surface-muted p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-ink">Readiness Estimate</span>
+                      <span className="font-mono font-bold text-ink">
                         {Math.round(detailQuery.data.mastery_prob * 100)}%
-                      </div>
+                      </span>
                     </div>
-                    <div className="rounded-lg bg-surface-muted p-2.5">
-                      <div className="text-ink-muted">Epistemic Unc.</div>
-                      <div className="mt-0.5 font-mono text-base font-bold">
-                        {Math.round(detailQuery.data.epistemic_uncertainty * 100)}%
-                      </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-surface">
+                      <div
+                        className="h-full bg-accent transition-all"
+                        style={{ width: `${Math.round(detailQuery.data.mastery_prob * 100)}%` }}
+                      />
                     </div>
-                    <div className="rounded-lg bg-surface-muted p-2.5">
-                      <div className="text-ink-muted">95% Wilson CI</div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold">
-                        [{detailQuery.data.ci_lower.toFixed(2)}, {detailQuery.data.ci_upper.toFixed(2)}]
+                    <button
+                      type="button"
+                      onClick={() => setShowModelDetails((v) => !v)}
+                      className="flex items-center gap-1 pt-1 text-[11px] font-medium text-accent hover:underline"
+                    >
+                      {showModelDetails ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                      Model Evidence &amp; Details
+                    </button>
+                    {showModelDetails && (
+                      <div className="grid grid-cols-2 gap-2 border-t border-border pt-2">
+                        <div>
+                          <div className="text-ink-muted">Mastery P(L)</div>
+                          <div className="font-mono font-bold">
+                            {Math.round(detailQuery.data.mastery_prob * 100)}%
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-ink-muted">Epistemic Unc.</div>
+                          <div className="font-mono font-bold">
+                            {Math.round(detailQuery.data.epistemic_uncertainty * 100)}%
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-ink-muted">95% Wilson CI</div>
+                          <div className="font-mono font-semibold">
+                            [{detailQuery.data.ci_lower.toFixed(2)},{" "}
+                            {detailQuery.data.ci_upper.toFixed(2)}]
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-ink-muted">Fragile Risk</div>
+                          <div className="font-mono font-semibold">
+                            {Math.round(detailQuery.data.fragile_risk_score * 100)}% (n=
+                            {detailQuery.data.corroborated_fragile_count})
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded-lg bg-surface-muted p-2.5">
-                      <div className="text-ink-muted">Fragile Risk</div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold">
-                        {Math.round(detailQuery.data.fragile_risk_score * 100)}% (n=
-                        {detailQuery.data.corroborated_fragile_count})
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   {user && (

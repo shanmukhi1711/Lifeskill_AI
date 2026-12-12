@@ -95,7 +95,8 @@ def test_epistemic_never_verified_from_one_item_and_fragility_corroboration() ->
         question_selection_reason={},
         created_at=now,
     )
-    res_one = recompute_concept_state(prior_mastery=0.4, events_with_items=[(ev1, item)], now=now)
+    res_one = recompute_concept_state(prior_mastery=0.65, events_with_items=[(ev1, item)], now=now)
+    assert res_one.mastery_prob <= 0.75
     assert res_one.epistemic_uncertainty > 0.55
     assert res_one.knowledge_state == "Uncertain / Unassessed"
 

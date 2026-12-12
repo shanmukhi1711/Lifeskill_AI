@@ -1,12 +1,19 @@
-"""Grounded AI Learning Assistant service (ML-API numbers + reviewed PDF page citations)."""
+"""Grounded AI Learning Assistant service using Gemini 2.5 Flash + deterministic ML state."""
 
+import asyncio
+import logging
 import os
 import re
 from uuid import UUID
 
+from google import genai
+from google.genai import types as genai_types
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.governance import DocumentPageChunk, UploadedDocument
 from app.models.knowledge_graph import Concept, ConceptEdge, Domain
 from app.models.learner_state import UserConceptState
@@ -17,10 +24,165 @@ from app.schemas.phase7 import (
     AssistantGroundedStateOut,
 )
 
+logger = logging.getLogger("lifeskill.assistant")
+
+BROAD_TOPIC_ALIASES = {
+    "ai": "generative ai transformers llm neural networks machine learning nlp",
+    "artificial intelligence": "generative ai transformers neural networks machine learning",
+    "ml": "machine learning supervised regression classification evaluation",
+    "dl": "deep learning neural networks cnn rnn transformers",
+    "dsa": "arrays strings linked lists stacks queues trees graphs sorting searching dynamic programming",
+    "dbms": "dbms relational normalization sql indexing transactions",
+    "sql": "sql joins aggregations window functions relational",
+    "os": "operating systems processes threads memory paging deadlocks",
+    "cn": "computer networks tcp ip dns http tls",
+    "oop": "object oriented programming oop inheritance polymorphism",
+}
+
 
 def _score_chunk_relevance(chunk_text: str, query_terms: set[str]) -> int:
     low = chunk_text.lower()
     return sum(1 for tok in query_terms if tok in low)
+
+
+def _expand_query(question: str) -> str:
+    q_low = question.lower().strip()
+    tokens = re.findall(r"[a-z0-9+]+", q_low)
+    expansions = [BROAD_TOPIC_ALIASES[t] for t in tokens if t in BROAD_TOPIC_ALIASES]
+    for phrase, exp in BROAD_TOPIC_ALIASES.items():
+        if " " in phrase and phrase in q_low:
+            expansions.append(exp)
+    return f"{question} {' '.join(expansions)}".strip()
+
+
+def _rank_matching_concepts(
+    question: str,
+    concepts: dict[UUID, Concept],
+    domains: dict[UUID, str],
+) -> list[Concept]:
+    """Match any user query (specific or broad) to the closest curated concepts via keyword + cosine similarity."""
+    concept_list = list(concepts.values())
+    if not concept_list:
+        return []
+
+    expanded_q = _expand_query(question)
+    q_low = expanded_q.lower()
+    q_tokens = {tok for tok in re.findall(r"[a-z0-9+]{2,}", q_low)}
+
+    docs = [
+        f"{c.name} {c.slug.replace('-', ' ')} {domains.get(c.domain_id, '')} {c.summary}"
+        for c in concept_list
+    ]
+    vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4))
+    matrix = vec.fit_transform(docs + [expanded_q])
+    sims = cosine_similarity(matrix[-1], matrix[:-1]).flatten()
+
+    scored: list[tuple[float, Concept]] = []
+    for idx, c in enumerate(concept_list):
+        name_low = c.name.lower()
+        slug_words = c.slug.replace("-", " ").lower()
+        kw_boost = 0.0
+        if name_low in q_low or slug_words in q_low:
+            kw_boost += 1.5
+        c_tokens = set(re.findall(r"[a-z0-9+]{2,}", f"{name_low} {slug_words} {c.summary.lower()}"))
+        overlap = len(q_tokens & c_tokens)
+        kw_boost += 0.25 * overlap
+        scored.append((float(sims[idx]) + kw_boost, c))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [c for _, c in scored[:3]]
+
+
+def _plain_status_label(knowledge_state: str) -> str:
+    if knowledge_state in ("Verified Mastery", "Practically Validated"):
+        return "Strong"
+    if knowledge_state in ("Fragile Mastery (High Risk)", "At-Risk / Decaying"):
+        return "At Risk"
+    if knowledge_state == "Partial Understanding":
+        return "Needs Verification"
+    return "Unassessed"
+
+
+def _build_gemini_prompt(
+    *,
+    question: str,
+    mode: str,
+    target_concept: Concept | None,
+    related_concepts: list[Concept],
+    grounded_state: AssistantGroundedStateOut | None,
+    weak_prereqs: list[str],
+    prereq_names: list[str],
+    citations: list[AssistantCitationOut],
+) -> tuple[str, str]:
+    mode_instruction = {
+        "explain_concept": (
+            "Mode: Calibrated Explanation. Give a clear, accurate, well-structured explanation with concrete "
+            "examples tailored to the learner's current mastery status. Answer the learner's exact question directly."
+        ),
+        "socratic_hint": (
+            "Mode: Socratic Hint. Give a concise conceptual nudge anchored in prerequisites, then ask 1-2 focused "
+            "guiding questions BEFORE revealing a complete answer."
+        ),
+        "check_understanding": (
+            "Mode: Check Understanding. Briefly frame the key idea, then pose 1 short diagnostic question or "
+            "mini-problem (plus a follow-up self-check prompt) to verify true comprehension."
+        ),
+    }[mode]
+
+    context_lines = [
+        "You are LIFESKILL AI's Grounded Learning Assistant.",
+        "STRICT RULES:",
+        "1. Answer the learner's exact question naturally and clearly in Markdown.",
+        "2. NEVER invent numerical mastery percentages, confidence intervals, or PDF citations not explicitly listed below.",
+        "3. Cite reviewed PDF excerpts ONLY using exact filename and page number provided below.",
+        "4. Do NOT output raw debug headers unless naturally helpful; focus on pedagogy tailored to their status.",
+        mode_instruction,
+        "",
+        "VERIFIED ML LEARNER CONTEXT:",
+    ]
+
+    if grounded_state is not None:
+        status_label = _plain_status_label(grounded_state.knowledge_state)
+        context_lines.extend(
+            [
+                f"- Primary Matched Concept: {grounded_state.concept_name} (Domain: {grounded_state.domain_name})",
+                f"- Curated Summary: {target_concept.summary if target_concept else ''}",
+                f"- Learner Status: {status_label} (backend state: {grounded_state.knowledge_state})",
+                f"- Verified Mastery Probability: {round(grounded_state.mastery_prob * 100)}%",
+                f"- Verified Epistemic Uncertainty: {round(grounded_state.epistemic_uncertainty * 100)}%",
+                f"- All Prerequisites: {', '.join(prereq_names) if prereq_names else 'None (foundational concept)'}",
+                f"- Weak / Unassessed Prerequisites: {', '.join(weak_prereqs) if weak_prereqs else 'None identified'}",
+            ]
+        )
+    if related_concepts:
+        rel_str = "; ".join(f"{c.name}: {c.summary}" for c in related_concepts[:3])
+        context_lines.append(f"- Closely Related Concepts in Knowledge Map: {rel_str}")
+
+    if citations:
+        context_lines.append("- Verified User-Reviewed PDF Excerpts (cite as [filename, p. N]):")
+        for cit in citations:
+            context_lines.append(f"  * [{cit.document_filename}, p. {cit.page_number}]: {cit.excerpt}")
+    else:
+        context_lines.append("- Verified User-Reviewed PDF Excerpts: None uploaded/reviewed for this topic.")
+
+    return "\n".join(context_lines), question
+
+
+def _call_gemini_sync(api_key: str, system_prompt: str, user_question: str) -> str:
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=user_question,
+        config=genai_types.GenerateContentConfig(
+            system_instruction=system_prompt,
+            temperature=0.35,
+            max_output_tokens=700,
+        ),
+    )
+    text = (response.text or "").strip()
+    if not text:
+        raise ValueError("Empty response from Gemini API.")
+    return text
 
 
 async def chat_with_grounded_assistant(
@@ -28,7 +190,7 @@ async def chat_with_grounded_assistant(
     user_id: UUID,
     payload: AssistantChatRequest,
 ) -> AssistantChatResponse:
-    """Answer learner question grounded strictly in deterministic ML state & reviewed PDFs."""
+    """Answer learner question grounded strictly in deterministic ML state, weak prerequisites & reviewed PDFs."""
     domains = {d.id: d.name for d in (await db.execute(select(Domain))).scalars().all()}
     concepts = {
         c.id: c
@@ -44,27 +206,30 @@ async def chat_with_grounded_assistant(
         .all()
     }
 
+    user_states = {
+        s.concept_id: s
+        for s in (
+            await db.execute(select(UserConceptState).where(UserConceptState.user_id == user_id))
+        )
+        .scalars()
+        .all()
+    }
+
+    ranked_matches = _rank_matching_concepts(payload.question, concepts, domains)
     target_concept: Concept | None = None
     if payload.concept_id and payload.concept_id in concepts:
         target_concept = concepts[payload.concept_id]
+        related_concepts = [target_concept] + [c for c in ranked_matches if c.id != target_concept.id][:2]
     else:
-        q_low = payload.question.lower()
-        target_concept = next(
-            (c for c in concepts.values() if c.name.lower() in q_low or c.slug.replace("-", " ") in q_low),
-            None,
-        )
+        target_concept = ranked_matches[0] if ranked_matches else None
+        related_concepts = ranked_matches
 
     grounded_state: AssistantGroundedStateOut | None = None
     prereq_names: list[str] = []
+    weak_prereqs: list[str] = []
+
     if target_concept is not None:
-        st = (
-            await db.execute(
-                select(UserConceptState).where(
-                    UserConceptState.user_id == user_id,
-                    UserConceptState.concept_id == target_concept.id,
-                )
-            )
-        ).scalar_one_or_none()
+        st = user_states.get(target_concept.id)
         grounded_state = AssistantGroundedStateOut(
             concept_id=target_concept.id,
             concept_name=target_concept.name,
@@ -86,13 +251,15 @@ async def chat_with_grounded_assistant(
                 )
             )
         ).scalars().all()
-        prereq_names = [
-            concepts[e.source_concept_id].name
-            for e in edges
-            if e.source_concept_id in concepts
-        ][:4]
+        for e in edges[:6]:
+            if e.source_concept_id in concepts:
+                p_concept = concepts[e.source_concept_id]
+                prereq_names.append(p_concept.name)
+                p_state = user_states.get(p_concept.id)
+                if p_state is None or p_state.mastery_prob < 0.60 or p_state.epistemic_uncertainty > 0.55:
+                    weak_prereqs.append(p_concept.name)
 
-    # Search ONLY user's reviewed PDF documents (or documents whose candidates were accepted/edited/reviewed)
+    # Search ONLY user's reviewed PDF documents
     reviewed_docs = {
         d.id: d
         for d in (
@@ -119,7 +286,10 @@ async def chat_with_grounded_assistant(
         ).scalars().all()
         terms = {
             tok
-            for tok in re.findall(r"[a-z0-9]{4,}", (payload.question + " " + (target_concept.name if target_concept else "")).lower())
+            for tok in re.findall(
+                r"[a-z0-9]{4,}",
+                (payload.question + " " + (target_concept.name if target_concept else "")).lower(),
+            )
         }
         ranked_chunks = sorted(
             chunks,
@@ -138,87 +308,106 @@ async def chat_with_grounded_assistant(
                     )
                 )
 
-    # Construct grounded, Socratic-first response using strictly ML API numbers
-    has_external_key = bool(os.environ.get("OPENAI_API_KEY"))
-    provider_mode = (
-        "external_llm_configured"
-        if has_external_key
-        else "deterministic_socratic_local_fallback"
-    )
-
-    socratic_prompts: list[str] = []
+    socratic_prompts: list[str]
     if grounded_state is not None:
-        p_pct = int(round(grounded_state.mastery_prob * 100))
-        u_pct = int(round(grounded_state.epistemic_uncertainty * 100))
-        f_pct = int(round(grounded_state.fragile_risk_score * 100))
-        state_header = (
-            f"ML State Readout for **{grounded_state.concept_name}** (`{grounded_state.knowledge_state}`): "
-            f"Mastery P(L) = **{p_pct}%** (95% CI [{grounded_state.ci_lower:.2f}, {grounded_state.ci_upper:.2f}]), "
-            f"Epistemic Uncertainty = **{u_pct}%**, Fragile Risk = **{f_pct}%**."
-        )
-
-        if grounded_state.fragile_risk_score >= 0.50:
-            level_guidance = (
-                "Because your Fragile Risk is elevated, focus on explaining *why* distractors fail "
-                "and testing edge cases rather than memorizing definitions."
-            )
-        elif grounded_state.mastery_prob < 0.55 or grounded_state.epistemic_uncertainty > 0.55:
-            level_guidance = (
-                "Evidence is still sparse or foundational here. Let's anchor intuition before moving to formalism."
-            )
-        else:
-            level_guidance = (
-                "Your baseline understanding is solid—let's stress-test edge cases and practical trade-offs."
-            )
-
-        prereq_hint = (
-            f"Key verified prerequisites: {', '.join(prereq_names)}."
-            if prereq_names
-            else "This is a foundational root concept."
-        )
-
+        anchor_prereq = weak_prereqs[0] if weak_prereqs else (prereq_names[0] if prereq_names else "foundational input assumptions")
         if payload.mode == "socratic_hint":
             socratic_prompts = [
-                f"Before checking the solution: in your own words, what invariant or failure mode makes '{grounded_state.concept_name}' necessary?",
-                f"How would a change in {prereq_names[0] if prereq_names else 'input assumptions'} affect the outcome here?",
+                f"In your own words, what problem does {grounded_state.concept_name} solve that simpler tools cannot?",
+                f"How does {anchor_prereq} influence the behavior or edge cases of {grounded_state.concept_name}?",
             ]
-            reply_md = (
-                f"{state_header}\n\n"
-                f"**Socratic Guidance (Hint Before Answer):** {level_guidance} {prereq_hint}\n\n"
-                f"Core summary from curated graph: {target_concept.summary if target_concept else ''}\n\n"
-                f"Try answering the Socratic prompts below first—switch to `Explain Concept` if you want the full walkthrough."
-            )
         elif payload.mode == "check_understanding":
             socratic_prompts = [
-                f"State one concrete misconception people fall into when applying '{grounded_state.concept_name}'.",
-                "Give a boundary case where a naive rule breaks down.",
+                f"Can you describe one realistic edge case or failure mode when applying {grounded_state.concept_name}?",
+                f"If someone misapplies {anchor_prereq}, what error would show up here?",
             ]
-            reply_md = (
-                f"{state_header}\n\n"
-                f"**Understanding Check:** {level_guidance} Test yourself on the two diagnostic prompts before logging another attempt."
-            )
         else:
             socratic_prompts = [
-                f"Can you verify how '{grounded_state.concept_name}' connects to downstream concepts in {grounded_state.domain_name}?"
+                f"How would you test your intuition on {grounded_state.concept_name} with a small concrete example?",
+                f"Which prerequisite feels clearest right now: {', '.join(prereq_names[:2]) if prereq_names else grounded_state.domain_name}?",
             ]
-            reply_md = (
-                f"{state_header}\n\n"
-                f"**Concept Explanation ({grounded_state.domain_name}):** {target_concept.summary if target_concept else ''}\n\n"
-                f"{prereq_hint} {level_guidance}"
-            )
     else:
         socratic_prompts = [
-            "Which specific concept from the Knowledge Map are you studying right now?",
-            "What part of the problem feels uncertain—the underlying math/logic or implementation?",
+            "Which core domain would you like to explore first?",
+            "Would you like a high-level intuition check or a short diagnostic problem?",
         ]
-        reply_md = (
-            "Select a concept on the Knowledge Map or name a concept in your question so I can ground "
-            "guidance in your live ML mastery probability, epistemic uncertainty, and reviewed PDF notes."
-        )
 
-    if citations:
-        cite_str = "; ".join(f"[{c.document_filename}, p. {c.page_number}]" for c in citations)
-        reply_md += f"\n\n**Reviewed Study Note Citations:** {cite_str}"
+    # Try live Gemini 2.5 Flash if GEMINI_API_KEY is configured cleanly
+    settings = get_settings()
+    raw_key = (settings.gemini_api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
+
+    provider_mode = "deterministic_socratic_local_fallback"
+    reply_md: str | None = None
+
+    if raw_key:
+        sys_prompt, user_msg = _build_gemini_prompt(
+            question=payload.question,
+            mode=payload.mode,
+            target_concept=target_concept,
+            related_concepts=related_concepts,
+            grounded_state=grounded_state,
+            weak_prereqs=weak_prereqs,
+            prereq_names=prereq_names,
+            citations=citations,
+        )
+        try:
+            reply_md = await asyncio.to_thread(_call_gemini_sync, raw_key, sys_prompt, user_msg)
+            provider_mode = "gemini-2.5-flash"
+        except Exception as exc:
+            logger.warning("Gemini request failed, falling back to local summary: %s", type(exc).__name__)
+            reply_md = None
+
+    if reply_md is None:
+        setup_notice = (
+            "> Add `GEMINI_API_KEY` to `backend/.env` to enable live AI tutoring.\n\n"
+            if not raw_key
+            else "> Live AI service temporarily unavailable — showing grounded concept guidance.\n\n"
+        )
+        if target_concept is not None and grounded_state is not None:
+            status_label = _plain_status_label(grounded_state.knowledge_state)
+            prereq_line = (
+                f"Recommended prerequisite focus: {', '.join(weak_prereqs)}."
+                if weak_prereqs
+                else (
+                    f"Connected prerequisites: {', '.join(prereq_names)}."
+                    if prereq_names
+                    else "This is a foundational root concept."
+                )
+            )
+            if payload.mode == "socratic_hint":
+                reply_md = (
+                    f"{setup_notice}"
+                    f"**Topic Matched:** {target_concept.name} ({grounded_state.domain_name} · Status: {status_label})\n\n"
+                    f"**Conceptual Nudge:** {target_concept.summary}\n\n"
+                    f"{prereq_line} Try working through the two guiding questions below before checking a full walkthrough."
+                )
+            elif payload.mode == "check_understanding":
+                reply_md = (
+                    f"{setup_notice}"
+                    f"**Quick Understanding Check — {target_concept.name} ({status_label}):**\n\n"
+                    f"{target_concept.summary}\n\n"
+                    f"Answer the two check questions below to test whether edge cases are solid, or launch a diagnostic session for live feedback."
+                )
+            else:
+                related_names = ", ".join(c.name for c in related_concepts[1:3])
+                rel_note = f"\n\n**Related Concepts:** {related_names}" if related_names else ""
+                reply_md = (
+                    f"{setup_notice}"
+                    f"**{target_concept.name}** ({grounded_state.domain_name} · Status: {status_label})\n\n"
+                    f"{target_concept.summary}\n\n"
+                    f"{prereq_line}{rel_note}"
+                )
+        else:
+            reply_md = (
+                f"{setup_notice}"
+                "Ask about any skill across our 9 domains (Programming Fundamentals, Data Structures & Algorithms, "
+                "Math, Probability & Statistics, Databases & SQL, CS Fundamentals, Machine Learning, Deep Learning & AI, "
+                "or Software Engineering & Deployment)."
+            )
+
+        if citations:
+            cite_str = "; ".join(f"[{c.document_filename}, p. {c.page_number}]" for c in citations)
+            reply_md += f"\n\n**Reviewed Study Notes:** {cite_str}"
 
     return AssistantChatResponse(
         reply_md=reply_md,
@@ -227,8 +416,8 @@ async def chat_with_grounded_assistant(
         grounded_state=grounded_state,
         citations=citations,
         grounding_disclosure=(
-            "All numerical mastery, uncertainty, and fragility figures are read directly from the "
-            "deterministic ML backend API. Citations come strictly from user-reviewed uploaded PDFs."
+            "Every concept status and model metric is computed by the deterministic ML backend—never invented by the LLM. "
+            "PDF citations come strictly from your human-reviewed uploads."
         ),
         llm_provider_mode=provider_mode,
     )
